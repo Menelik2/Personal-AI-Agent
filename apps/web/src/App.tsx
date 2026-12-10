@@ -8,14 +8,16 @@ import Register from '@/pages/auth/Register'
 import { AppShell } from '@/components/layout/AppShell'
 import Dashboard from '@/pages/Dashboard'
 import Chat from '@/pages/Chat'
+import Agents from '@/pages/Agents'
+import MemoryCenter from '@/pages/Memory'
 
-// Simple placeholder for remaining pages
-function Placeholder({ title }: { title: string }) {
+function Placeholder({ title, note }: { title: string; note?: string }) {
   return (
     <div className="p-8 max-w-4xl mx-auto">
       <h1 className="text-2xl font-bold mb-2">{title}</h1>
       <p className="text-muted-foreground">
-        This module is part of the progressive implementation plan. Core schema and navigation are ready.
+        {note ||
+          'This module is part of the progressive implementation plan. Schema and navigation are ready.'}
       </p>
     </div>
   )
@@ -26,7 +28,9 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => setSession(data.session))
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, s) => {
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, s) => {
       setSession(s)
     })
     return () => subscription.unsubscribe()
@@ -60,10 +64,26 @@ export default function App() {
       >
         <Route path="/dashboard" element={<Dashboard />} />
         <Route path="/chat" element={<Chat />} />
-        <Route path="/agents" element={<Placeholder title="Agent Builder" />} />
-        <Route path="/memory" element={<Placeholder title="Memory Center" />} />
-        <Route path="/research" element={<Placeholder title="Research Workspace" />} />
-        <Route path="/tasks" element={<Placeholder title="Task Automation" />} />
+        <Route path="/agents" element={<Agents />} />
+        <Route path="/memory" element={<MemoryCenter />} />
+        <Route
+          path="/research"
+          element={
+            <Placeholder
+              title="Research Workspace"
+              note="Deep research with real web search and cited reports is next. Backend search integration planned."
+            />
+          }
+        />
+        <Route
+          path="/tasks"
+          element={
+            <Placeholder
+              title="Task Automation"
+              note="Scheduled and proactive tasks (briefings, repo monitoring, reminders) use durable background jobs — implementation next."
+            />
+          }
+        />
         <Route path="/activity" element={<Placeholder title="Activity History" />} />
         <Route path="/integrations" element={<Placeholder title="Connected Applications" />} />
         <Route path="/notifications" element={<Placeholder title="Notifications" />} />
