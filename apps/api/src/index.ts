@@ -1,6 +1,6 @@
 /**
  * NEXA AI — API Server
- * Streaming chat with OpenAI / Gemini, memory context, multi-tenant isolation.
+ * Streaming chat, agents, memories, multi-tenant isolation.
  */
 
 import 'dotenv/config'
@@ -8,6 +8,8 @@ import express from 'express'
 import cors from 'cors'
 import helmet from 'helmet'
 import chatRouter from './routes/chat.js'
+import agentsRouter from './routes/agents.js'
+import memoriesRouter from './routes/memories.js'
 
 const app = express()
 const PORT = Number(process.env.PORT) || 3001
@@ -26,7 +28,7 @@ app.get('/health', (_req, res) => {
   res.json({
     status: 'ok',
     service: 'nexa-api',
-    version: '0.2.0',
+    version: '0.3.0',
     timestamp: new Date().toISOString(),
   })
 })
@@ -36,6 +38,8 @@ app.get('/api/status', (_req, res) => {
     message: 'NEXA AI API is running.',
     features: {
       chat_streaming: true,
+      agents: true,
+      memories: true,
       providers: ['openai', 'gemini'],
       memory_engine: 'basic',
       autonomous_tasks: 'planned',
@@ -45,6 +49,8 @@ app.get('/api/status', (_req, res) => {
 })
 
 app.use('/api/chat', chatRouter)
+app.use('/api/agents', agentsRouter)
+app.use('/api/memories', memoriesRouter)
 
 app.use((_req, res) => {
   res.status(404).json({ error: 'Not found' })
@@ -57,6 +63,7 @@ app.use((err: any, _req: express.Request, res: express.Response, _next: express.
 
 app.listen(PORT, () => {
   console.log(`NEXA API listening on http://localhost:${PORT}`)
-  console.log(`  Chat streaming: POST /api/chat`)
-  console.log(`  CORS origin: ${CORS_ORIGIN}`)
+  console.log(`  POST /api/chat`)
+  console.log(`  CRUD /api/agents`)
+  console.log(`  CRUD /api/memories`)
 })
