@@ -4,6 +4,7 @@ import { Send, StopCircle, Bot, User } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
+import { streamChat } from '@/lib/api'
 
 interface Message {
   id: string
@@ -16,6 +17,9 @@ export default function Chat() {
   const [messages, setMessages] = useState<Message[]>([])
   const [input, setInput] = useState('')
   const [isStreaming, setIsStreaming] = useState(false)
+  const [conversationId, setConversationId] = useState<string | undefined>()
+  const [activeModel, setActiveModel] = useState<string | undefined>()
+  const [error, setError] = useState<string | null>(null)
   const bottomRef = useRef<HTMLDivElement>(null)
   const abortRef = useRef<AbortController | null>(null)
 
@@ -26,14 +30,17 @@ export default function Chat() {
   async function handleSend() {
     if (!input.trim() || isStreaming) return
 
+    const text = input.trim()
+    setInput('')
+    setError(null)
+
     const userMsg: Message = {
       id: crypto.randomUUID(),
       role: 'user',
-      content: input.trim(),
+      content: text,
       createdAt: new Date(),
     }
     setMessages((prev) => [...prev, userMsg])
-    setInput('')
     setIsStreaming(true)
 
     const assistantId = crypto.randomUUID()
@@ -42,35 +49,60 @@ export default function Chat() {
       { id: assistantId, role: 'assistant', content: '', createdAt: new Date() },
     ])
 
+    const controller = new AbortController()
+    abortRef.current = controller
+
     try {
-      await new Promise((r) => setTimeout(r, 800))
-
-      const reply =
-        '**NEXA AI is ready.**\n\n' +
-        'To enable live responses:\n\n' +
-        '1. Go to **API Providers** and add your OpenAI or Gemini key (encrypted at rest).\n' +
-        '2. Create or select an agent in **Agent Builder**.\n' +
-        '3. Return here — responses will stream with memory context, tool use indicators and citations.\n\n' +
-        'The backend streaming endpoint and memory retrieval pipeline are part of the next implementation phase.'
-
-      let current = ''
-      for (const char of reply) {
-        current += char
+      await streamChat({
+        message: text,
+        conversationId,
+        signal: controller.signal,
+        onMeta: (meta) => {
+          if (meta.conversationId) setConversationId(meta.conversationId)
+          if (meta.model) setActiveModel(meta.model)
+        },
+        onToken: (token) => {
+          setMessages((prev) =>
+            prev.map((m) =>
+              m.id === assistantId ? { ...m, content: m.content + token } : m
+            )
+          )
+        },
+        onDone: (result) => {
+          if (result.conversationId) setConversationId(result.conversationId)
+          if (result.content !== undefined) {
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === assistantId ? { ...m, content: result.content || m.content } : m
+              )
+            )
+          }
+        },
+        onError: (err) => {
+          setError(err)
+          setMessages((prev) =>
+            prev.map((m) =>
+              m.id === assistantId
+                ? { ...m, content: m.content || `**Error:** ${err}` }
+                : m
+            )
+          )
+        },
+      })
+    } catch (err: any) {
+      if (err.name !== 'AbortError') {
+        setError(err.message || 'Request failed')
         setMessages((prev) =>
-          prev.map((m) => (m.id === assistantId ? { ...m, content: current } : m))
+          prev.map((m) =>
+            m.id === assistantId
+              ? { ...m, content: m.content || `**Error:** ${err.message || 'Request failed'}` }
+              : m
+          )
         )
-        await new Promise((r) => setTimeout(r, 8))
       }
-    } catch (err) {
-      setMessages((prev) =>
-        prev.map((m) =>
-          m.id === assistantId
-            ? { ...m, content: 'Something went wrong. Please try again.' }
-            : m
-        )
-      )
     } finally {
       setIsStreaming(false)
+      abortRef.current = null
     }
   }
 
@@ -79,14 +111,28 @@ export default function Chat() {
     setIsStreaming(false)
   }
 
+  function handleNewChat() {
+    setMessages([])
+    setConversationId(undefined)
+    setActiveModel(undefined)
+    setError(null)
+  }
+
   return (
     <div className="flex flex-col h-full">
       <div className="h-14 border-b border-border px-6 flex items-center justify-between shrink-0">
         <div className="flex items-center gap-2">
           <Bot size={20} className="text-primary" />
           <span className="font-semibold">AI Chat</span>
+          {activeModel && (
+            <span className="text-xs text-muted-foreground ml-2 px-2 py-0.5 rounded-full bg-muted">
+              {activeModel}
+            </span>
+          )}
         </div>
-        <span className="text-xs text-muted-foreground">Model & agent selection coming next</span>
+        <Button variant="ghost" size="sm" onClick={handleNewChat}>
+          New chat
+        </Button>
       </div>
 
       <div className="flex-1 overflow-y-auto p-6 space-y-6">
@@ -95,14 +141,18 @@ export default function Chat() {
             <Bot size={48} className="mb-4 opacity-40 text-primary" />
             <p className="text-lg font-medium text-text">Start a conversation</p>
             <p className="text-sm mt-1 max-w-md">
-              Your agent will use personal memory, tools and the models you configure.
+              Your agent uses personal memory and the models you configure.
+              Set OPENAI_API_KEY or GOOGLE_GEMINI_API_KEY on the API server, or add keys in API Providers.
             </p>
           </div>
         )}
         {messages.map((m) => (
           <div
             key={m.id}
-            className={cn('flex gap-3 max-w-3xl', m.role === 'user' ? 'ml-auto flex-row-reverse' : '')}
+            className={cn(
+              'flex gap-3 max-w-3xl',
+              m.role === 'user' ? 'ml-auto flex-row-reverse' : ''
+            )}
           >
             <div
               className={cn(
@@ -110,7 +160,11 @@ export default function Chat() {
                 m.role === 'user' ? 'bg-primary/20' : 'bg-surface border border-border'
               )}
             >
-              {m.role === 'user' ? <User size={16} /> : <Bot size={16} className="text-primary" />}
+              {m.role === 'user' ? (
+                <User size={16} />
+              ) : (
+                <Bot size={16} className="text-primary" />
+              )}
             </div>
             <div
               className={cn(
@@ -122,7 +176,9 @@ export default function Chat() {
             >
               {m.role === 'assistant' ? (
                 <div className="prose prose-invert prose-sm max-w-none">
-                  <ReactMarkdown remarkPlugins={[remarkGfm]}>{m.content || '…'}</ReactMarkdown>
+                  <ReactMarkdown remarkPlugins={[remarkGfm]}>
+                    {m.content || (isStreaming ? '…' : '')}
+                  </ReactMarkdown>
                 </div>
               ) : (
                 m.content
@@ -132,6 +188,14 @@ export default function Chat() {
         ))}
         <div ref={bottomRef} />
       </div>
+
+      {error && (
+        <div className="px-6 pb-2">
+          <div className="max-w-3xl mx-auto text-sm text-destructive bg-destructive/10 rounded-lg px-3 py-2">
+            {error}
+          </div>
+        </div>
+      )}
 
       <div className="border-t border-border p-4">
         <div className="max-w-3xl mx-auto flex gap-2">
@@ -146,7 +210,8 @@ export default function Chat() {
             }}
             placeholder="Message your agent… (Shift+Enter for new line)"
             rows={1}
-            className="flex-1 resize-none rounded-xl border border-border bg-input px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
+            disabled={isStreaming}
+            className="flex-1 resize-none rounded-xl border border-border bg-input px-4 py-3 text-sm focus:outline-none focus:ring-2 focus:ring-ring disabled:opacity-60"
           />
           {isStreaming ? (
             <Button size="icon" variant="destructive" onClick={handleStop}>
